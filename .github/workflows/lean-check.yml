@@ -52,3 +52,31 @@ jobs:
     uses: ./.github/workflows/lean-build.yml
     with:
       part: 5
+
+  resume6:
+    needs: resume5
+    if: needs.resume5.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 6
+
+  resume7:
+    needs: resume6
+    if: needs.resume6.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 7
+
+  resume8:
+    needs: resume7
+    if: needs.resume7.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 8
+
+  resume9:
+    needs: resume8
+    if: needs.resume8.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 9

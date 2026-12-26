@@ -26,14 +26,16 @@ jobs:
       LEAN_NUM_THREADS: "4"
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
       - name: Make space for Lean on the hosted runner
         if: runner.environment == 'github-hosted'
         run: |
-          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          if (( $(df -BG --output=avail . | tail -1 | tr -dc '0-9') < 45 )); then
+            sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          fi
           df -h .
 
       - name: Identify the exact source and toolchain
@@ -64,20 +66,34 @@ jobs:
 
       - name: Build the complete import graph
         id: build
+        env:
+          PART: ${{ inputs.part }}
         shell: bash
         run: |
           lean --version
           lake --version
           df -h .
+          # Save early progress before longer jobs on the large proof modules.
+          case "$PART" in
+            1) budget=60m ;;
+            2) budget=90m ;;
+            3|4) budget=115m ;;
+            *) budget=240m ;;
+          esac
           status=0
-          timeout --kill-after=60s 300m lake build --fail-fast > "$RUNNER_TEMP/build.log" 2>&1 &
+          timeout --kill-after=60s "$budget" lake build --fail-fast > "$RUNNER_TEMP/build.log" 2>&1 &
           build_pid=$!
           while kill -0 "$build_pid" 2>/dev/null; do
-            tail -n 1 "$RUNNER_TEMP/build.log" | cut -c 1-200
+            grep -aE '(Built|Building|Replayed) (CriticalEmbedding\.|GlobalEmbedding\.|MainTheorem)' "$RUNNER_TEMP/build.log" | tail -1 | cut -c 1-200 || true
             sleep 30
           done
           wait "$build_pid" || status=$?
           tail -n 25 "$RUNNER_TEMP/build.log"
+          count=$(find .lake/build/lib/lean -type f -name '*.olean' 2>/dev/null | wc -l || true)
+          echo "Project modules compiled so far: $count" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" == 124 ]]; then
+            echo "The next runner will continue the same build." >> "$GITHUB_STEP_SUMMARY"
+          fi
           if grep -Fq 'declaration uses `sorry`' "$RUNNER_TEMP/build.log"; then
             echo "::error::Found an incomplete proof."
             exit 1
@@ -130,7 +146,7 @@ jobs:
           key: ${{ steps.source.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.part }}
 
       - name: Require a finished proof on the last runner
-        if: steps.build.outputs.complete == 'false' && inputs.part == 5
+        if: steps.build.outputs.complete == 'false' && inputs.part == 9
         run: |
           echo "::error::The proof has not finished. Resume this build from its checkpoint."
           exit 1
