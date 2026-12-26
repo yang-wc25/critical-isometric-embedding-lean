@@ -32,33 +32,47 @@ jobs:
         include:
           - name: gaussian
             targets: >-
-              +CriticalEmbedding.Coefficients.NativeGaussianAmbientCoefficients
+              +CriticalEmbedding.Coefficients.NativeGaussianReaderProgram
               +CriticalEmbedding.Coefficients.NativeGaussianBlockTransport
-              +CriticalEmbedding.Coefficients.NativeInstalledEndpointData
-              +CriticalEmbedding.Coefficients.NativePrepaidShapeElection
-              +CriticalEmbedding.Coefficients.NativeGaussianFullShapeGroup
-              +CriticalEmbedding.Coefficients.NativeMeasuredTerminalColumns
-          - name: atlas
+              +CriticalEmbedding.Coefficients.NativeElectedGaussianHistory
+              +CriticalEmbedding.Coefficients.NativePricedFirstTables
+          - name: geometry
             targets: >-
               +CriticalEmbedding.Installation.GroupedTerminalMarkAtlas
               +CriticalEmbedding.Coefficients.NativeTerminalRadiusPrices
               +CriticalEmbedding.Coefficients.NativeQuantitativePhysicalBumps
               +CriticalEmbedding.Coefficients.NativeMaterialSpectralTime
+              +CriticalEmbedding.Coefficients.NativeMovingGaussianPrices
+              +CriticalEmbedding.Coefficients.NativeAmbientPullbackJets
+              +CriticalEmbedding.Coefficients.NativeAmbientGaussianPrices
+              +CriticalEmbedding.Coefficients.NativeAmbientFixedJets
+              +CriticalEmbedding.Coefficients.NativeGaussianFullShapeGroup
+              +CriticalEmbedding.Coefficients.NativeGaussianPaidRoom
+              +CriticalEmbedding.Coefficients.NativeMeasuredMaterialNodes
           - name: incidence
             targets: >-
               +CriticalEmbedding.Coefficients.NativeFullRoomBridge
               +CriticalEmbedding.Feedback.Neon2MeasuredRootEntrance
+              +CriticalEmbedding.Coefficients.NativeLinkedLargePackage
+              +CriticalEmbedding.Coefficients.NativeLinkedSmallBridge
           - name: orders
             targets: >-
               +CriticalEmbedding.Feedback.Neon2MainStageOrders
+              +CriticalEmbedding.Feedback.Neon2MainBandBridge
+              +CriticalEmbedding.Feedback.Neon2TwoTierAtomicClosure
+              +CriticalEmbedding.Feedback.Neon2MainStageClosureCore
           - name: partitions
             targets: >-
               +CriticalEmbedding.Feedback.Neon2TwoPartitionOpenStrataCore
               +CriticalEmbedding.Coefficients.NativeTemplateHaarPrices
+              +CriticalEmbedding.Coefficients.NativePrepaidShapeElection
+              +CriticalEmbedding.Coefficients.NativeSmoothedPolarTarget
+              +CriticalEmbedding.Coefficients.NativeInstalledEndpointData
           - name: transport
             targets: >-
               +CriticalEmbedding.Feedback.Neon2MainBandUniformPrices
               +CriticalEmbedding.Feedback.Neon2MainRoomMarkPath
+              +CriticalEmbedding.Feedback.Neon2MainSubBallElectionCore
     name: ${{ matrix.name }}
     uses: ./.github/workflows/lean-build.yml
     with:

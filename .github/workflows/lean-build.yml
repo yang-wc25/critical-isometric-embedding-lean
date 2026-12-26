@@ -32,7 +32,7 @@ jobs:
     outputs:
       complete: ${{ steps.build.outputs.complete }}
     env:
-      LEAN_NUM_THREADS: "2"
+      LEAN_NUM_THREADS: "1"
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -46,6 +46,21 @@ jobs:
             sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
           fi
           df -h .
+
+      - name: Reserve memory for large proofs on the hosted runner
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          free -h
+          if (( $(df -BG --output=avail . | tail -1 | tr -dc '0-9') >= 48 )); then
+            swap="$RUNNER_TEMP/lean.swap"
+            sudo install -m 600 /dev/null "$swap"
+            if sudo fallocate -l 16G "$swap" && sudo mkswap "$swap" && sudo swapon "$swap"; then
+              free -h
+            else
+              echo "::warning::Extra swap unavailable. Continuing with one Lean thread."
+            fi
+          fi
 
       - name: Identify the exact source and toolchain
         id: source
@@ -102,10 +117,10 @@ jobs:
           df -h .
           # Save early progress before longer jobs on the large proof modules.
           case "$PART" in
-            0) budget=55m ;;
-            1) budget=60m ;;
-            2) budget=90m ;;
-            3|4) budget=115m ;;
+            0) budget=140m ;;
+            1) budget=90m ;;
+            2) budget=150m ;;
+            3|4) budget=180m ;;
             *) budget=240m ;;
           esac
           touch "$RUNNER_TEMP/begin"
@@ -116,6 +131,7 @@ jobs:
           while kill -0 "$build_pid" 2>/dev/null; do
             grep -aE '(Built|Building|Replayed) (CriticalEmbedding\.|GlobalEmbedding\.|MainTheorem)' "$RUNNER_TEMP/build.log" | tail -1 | cut -c 1-200 || true
             printf 'Running Lean processes: %s. Available memory: %s MiB.\n' "$(pgrep -xc lean || true)" "$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
+            ps -C lean -o etime=,rss=,args= | awk '{for (i=3;i<=NF;i++) if ($i ~ /[.]lean$/) print $1,$2,$i}' || true
             sleep 30
           done
           wait "$build_pid" || status=$?
