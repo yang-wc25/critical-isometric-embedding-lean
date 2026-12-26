@@ -72,6 +72,12 @@ build option to ignore previous project checkpoints. The
 runner when its time budget expires. Checkpoints are keyed by the source
 tree, public entry point, toolchain, Lake configuration and manifest.
 
+When a checkpoint exists, the optional parallel mode builds six groups of
+imports on separate runners. Each shares newly completed modules for one
+day. The final runner combines these files, keeps existing modules intact
+and runs Lake on the complete proof. The fresh build option takes priority
+over parallel mode.
+
 A successful check requires a complete build, a separate elaboration of
 `MainTheorem.lean`, an import test and both axiom reports. The last runner
 fails if the build is still incomplete.

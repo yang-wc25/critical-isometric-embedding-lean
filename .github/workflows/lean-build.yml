@@ -9,6 +9,15 @@ on:
       fresh:
         default: false
         type: boolean
+      branch:
+        default: ""
+        type: string
+      targets:
+        default: ""
+        type: string
+      collect:
+        default: false
+        type: boolean
     outputs:
       complete:
         value: ${{ jobs.verify.outputs.complete }}
@@ -23,7 +32,7 @@ jobs:
     outputs:
       complete: ${{ steps.build.outputs.complete }}
     env:
-      LEAN_NUM_THREADS: "4"
+      LEAN_NUM_THREADS: "2"
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -64,10 +73,28 @@ jobs:
           key: ${{ steps.source.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.part }}
           restore-keys: ${{ steps.source.outputs.key }}
 
-      - name: Build the complete import graph
+      - name: Collect completed modules from this run
+        if: inputs.collect
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: modules-*
+          path: ${{ runner.temp }}/branches
+          merge-multiple: true
+
+      - name: Add missing modules without replacing any existing files
+        if: inputs.collect
+        shell: bash
+        run: |
+          for archive in "$RUNNER_TEMP"/branches/*.tar.zst; do
+            tar --zstd --extract --skip-old-files --no-same-owner --file "$archive"
+          done
+          find .lake/build/lib/lean -name '*.olean' | wc -l
+
+      - name: Compile the requested Lean targets
         id: build
         env:
           PART: ${{ inputs.part }}
+          TARGETS: ${{ inputs.targets }}
         shell: bash
         run: |
           lean --version
@@ -75,16 +102,20 @@ jobs:
           df -h .
           # Save early progress before longer jobs on the large proof modules.
           case "$PART" in
+            0) budget=55m ;;
             1) budget=60m ;;
             2) budget=90m ;;
             3|4) budget=115m ;;
             *) budget=240m ;;
           esac
+          touch "$RUNNER_TEMP/begin"
+          read -ra targets <<< "$TARGETS"
           status=0
-          timeout --kill-after=60s "$budget" lake build --fail-fast > "$RUNNER_TEMP/build.log" 2>&1 &
+          timeout --kill-after=60s "$budget" lake build --fail-fast "${targets[@]}" > "$RUNNER_TEMP/build.log" 2>&1 &
           build_pid=$!
           while kill -0 "$build_pid" 2>/dev/null; do
             grep -aE '(Built|Building|Replayed) (CriticalEmbedding\.|GlobalEmbedding\.|MainTheorem)' "$RUNNER_TEMP/build.log" | tail -1 | cut -c 1-200 || true
+            printf 'Running Lean processes: %s. Available memory: %s MiB.\n' "$(pgrep -xc lean || true)" "$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
             sleep 30
           done
           wait "$build_pid" || status=$?
@@ -111,8 +142,42 @@ jobs:
           esac
           df -h .
 
+      - name: Pack only new modules with a completed Lake trace
+        if: inputs.part == 0
+        env:
+          BRANCH: ${{ inputs.branch }}
+        shell: bash
+        run: |
+          python3 - <<'PY' > "$RUNNER_TEMP/files"
+          import os, pathlib
+          start = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "begin").stat().st_mtime_ns
+          out = pathlib.Path(".lake/build")
+          lib = out / "lib/lean"
+          for trace in sorted((lib / "CriticalEmbedding").rglob("*.trace")):
+              if trace.stat().st_mtime_ns <= start:
+                  continue
+              if not all(trace.with_suffix(s).is_file() for s in (".olean", ".olean.hash")):
+                  continue
+              for base in (trace, out / "ir" / trace.relative_to(lib)):
+                  for file in sorted(base.parent.glob(base.stem + ".*")):
+                      if file.is_file() and not file.is_symlink():
+                          print(file, end="\0")
+          PY
+          tar --zstd -cf "$RUNNER_TEMP/$BRANCH.tar.zst" --null -T "$RUNNER_TEMP/files"
+
+      - name: Share these modules with the final build
+        if: inputs.part == 0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: modules-${{ inputs.branch }}
+          path: ${{ runner.temp }}/${{ inputs.branch }}.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
       - name: Check the public statement and exact axiom dependencies
-        if: steps.build.outputs.complete == 'true'
+        if: inputs.part != 0 && steps.build.outputs.complete == 'true'
         shell: bash
         run: |
           set -eo pipefail
@@ -138,6 +203,7 @@ jobs:
           echo 'The public theorem and its underlying proof both passed the axiom check.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save build progress
+        if: inputs.part != 0
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
