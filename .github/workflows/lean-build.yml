@@ -1,0 +1,136 @@
+name: Build and check Lean
+
+on:
+  workflow_call:
+    inputs:
+      part:
+        required: true
+        type: number
+      fresh:
+        default: false
+        type: boolean
+    outputs:
+      complete:
+        value: ${{ jobs.verify.outputs.complete }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      complete: ${{ steps.build.outputs.complete }}
+    env:
+      LEAN_NUM_THREADS: "4"
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Make space for Lean on the hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          df -h .
+
+      - name: Identify the exact source and toolchain
+        id: source
+        run: |
+          digest=$(git ls-tree HEAD -- src MainTheorem.lean lean-toolchain lakefile.lean lake-manifest.json | sha256sum | cut -d' ' -f1)
+          echo "key=lean-linux-x64-v1-$digest-" >> "$GITHUB_OUTPUT"
+
+      - name: Install Lean and fetch the pinned Mathlib cache
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-github-cache: false
+          use-mathlib-cache: true
+
+      - name: Restore the last checkpoint for these exact sources
+        if: '!inputs.fresh'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/packages/globalEmbedding/.lake/build
+            .lake/build
+          key: ${{ steps.source.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.part }}
+          restore-keys: ${{ steps.source.outputs.key }}
+
+      - name: Build the complete import graph
+        id: build
+        shell: bash
+        run: |
+          lean --version
+          lake --version
+          df -h .
+          status=0
+          timeout --kill-after=60s 300m lake build --fail-fast > "$RUNNER_TEMP/build.log" 2>&1 &
+          build_pid=$!
+          while kill -0 "$build_pid" 2>/dev/null; do
+            tail -n 1 "$RUNNER_TEMP/build.log" | cut -c 1-200
+            sleep 30
+          done
+          wait "$build_pid" || status=$?
+          tail -n 25 "$RUNNER_TEMP/build.log"
+          if grep -Fq 'declaration uses `sorry`' "$RUNNER_TEMP/build.log"; then
+            echo "::error::Found an incomplete proof."
+            exit 1
+          fi
+          case "$status" in
+            0) echo "complete=true" >> "$GITHUB_OUTPUT" ;;
+            124)
+              echo "complete=false" >> "$GITHUB_OUTPUT"
+              echo "The runner reached its time budget. Save progress for the next runner."
+              ;;
+            *)
+              grep -m 20 -E '(^error|: error:)' "$RUNNER_TEMP/build.log" || true
+              exit "$status"
+              ;;
+          esac
+          df -h .
+
+      - name: Check the public statement and exact axiom dependencies
+        if: steps.build.outputs.complete == 'true'
+        shell: bash
+        run: |
+          set -eo pipefail
+          lake env lean MainTheorem.lean | tee "$RUNNER_TEMP/axioms.log"
+          cat > "$RUNNER_TEMP/ImportTest.lean" <<'LEAN'
+          import MainTheorem
+          universe u
+          example : CriticalEmbedding.PrescribedMetricTarget.{u} :=
+            CriticalEmbedding.critical_dimension_isometric_embedding.{u}
+          #print axioms CriticalEmbedding.Feedback.Neon2UnconditionalMain.prescribedMetricTarget_unconditional
+          LEAN
+          lake env lean "$RUNNER_TEMP/ImportTest.lean" | tee -a "$RUNNER_TEMP/axioms.log"
+          python3 - "$RUNNER_TEMP/axioms.log" <<'PY'
+          import pathlib, re, sys
+          output = pathlib.Path(sys.argv[1]).read_text()
+          expected = {"propext", "Classical.choice", "Quot.sound"}
+          for name in ("CriticalEmbedding.critical_dimension_isometric_embedding",
+                       "CriticalEmbedding.Feedback.Neon2UnconditionalMain.prescribedMetricTarget_unconditional"):
+              hits = re.findall(r"'" + re.escape(name) + r"'\s+depends on axioms:\s*\[([^\]]*)\]", output)
+              if len(hits) != 1 or {x.strip() for x in hits[0].split(",")} != expected:
+                  sys.exit(f"Unexpected or missing axiom report for {name}")
+          PY
+          echo 'The public theorem and its underlying proof both passed the axiom check.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save build progress
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/packages/globalEmbedding/.lake/build
+            .lake/build
+          key: ${{ steps.source.outputs.key }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.part }}
+
+      - name: Require a finished proof on the last runner
+        if: steps.build.outputs.complete == 'false' && inputs.part == 5
+        run: |
+          echo "::error::The proof has not finished. Resume this build from its checkpoint."
+          exit 1

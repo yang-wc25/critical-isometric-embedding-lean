@@ -1,0 +1,54 @@
+name: Verify the theorem
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh:
+        description: Build project dependencies from source, ignoring previous checkpoints
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: false
+
+# A cold build can span more than one hosted runner. Start another runner
+# only if the preceding one reached its time budget without a Lean error.
+jobs:
+  build:
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 1
+      fresh: ${{ inputs.fresh }}
+
+  resume2:
+    needs: build
+    if: needs.build.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 2
+
+  resume3:
+    needs: resume2
+    if: needs.resume2.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 3
+
+  resume4:
+    needs: resume3
+    if: needs.resume3.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 4
+
+  resume5:
+    needs: resume4
+    if: needs.resume4.outputs.complete == 'false'
+    uses: ./.github/workflows/lean-build.yml
+    with:
+      part: 5

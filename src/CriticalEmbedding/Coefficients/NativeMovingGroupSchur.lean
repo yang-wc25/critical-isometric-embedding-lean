@@ -1,0 +1,217 @@
+import CriticalEmbedding.Coefficients.NativeSingleGroupSchur
+
+/-! The same continued high direction remains Schur-regular for both the normalized direction plane and the varying register. -/
+
+noncomputable section
+namespace CriticalEmbedding.Coefficients.FlagStarRows.SmallPaths
+
+open Set Module Function Filter MeasureTheory GlobalEmbedding.Paper GlobalEmbedding.Upgrade
+open CriticalEmbedding.NewBatch01 CriticalEmbedding.SignedPencils CriticalEmbedding.SignedPencils.P03 SignedPencilScratch
+open scoped Classical ContDiff BigOperators InnerProductSpace MeasureTheory Topology
+
+open Set Function Filter Bundle Manifold Matrix GlobalEmbedding.Paper CriticalEmbedding.Phase1
+open GlobalEmbedding.Paper.SymmetricSquareNorms
+open scoped Classical BigOperators ContDiff Topology InnerProductSpace TensorProduct Bundle
+
+open SmallEndpoint Stress NativeStress Equatorial GlobalPolynomialEndpoint GlobalPolynomialEndpoint.UniformEndpoint
+  AngularPolynomial HeldHomotopy KernelTransport FrozenNormal ProbeRetraction EnlargedEndpoint PolynomialEndpoint
+  Incidence Incidence.OldRows Incidence.OldClassification Incidence.MasterGroup
+  Incidence.PhysicalRegister Incidence.FundedInventory Incidence.FundedGraph
+  Incidence.FundedBaseline Incidence.BaselineBlocks Incidence.SharpBaseline Incidence.DetectorElection
+  DenseFundedCharacters DenseRewrittenFunding FundedInertia Installation Installation.ElectedHarmonics
+  Installation.MasterSeparationWindow Continuation
+open scoped AtlasParameterInstances
+
+private local instance compactAngle : CompactSpace Real.Angle := by
+  letI : Fact (0<2*Real.pi) := ⟨mul_pos (by norm_num) Real.pi_pos⟩
+  change CompactSpace (AddCircle (2*Real.pi))
+  infer_instance
+
+set_option maxRecDepth 8192
+set_option backward.isDefEq.respectTransparency false
+
+variable {n : ℕ} {M : Type*} [TopologicalSpace M] [ChartedSpace (CriticalEmbedding.E n) M]
+  [T2Space M] [IsManifold 𝓘(ℝ,CriticalEmbedding.E n) ∞ M] [BoundarylessManifold 𝓘(ℝ,CriticalEmbedding.E n) M]
+  [CompactSpace M] {pos : 0<n}
+local notation "Model" => CriticalEmbedding.E n
+local notation "IM" => 𝓘(ℝ,Model)
+local notation "Old" => VectorBundleCore.Fiber (stressBundleCore IM M)
+local notation "Amb" => ReferenceAmbient n
+local notation "Angles" => Torus (n/20)
+local notation "Freq" => Frequency (n/20)
+local notation "Arr" => FourColumnFamily n Amb
+section
+attribute [local instance] squareSemi squareTopology squareAddMonoid squareNS squareModule
+private local instance relClosed {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] :
+    IsClosed (symmetricSquareRelations V : Set (V ⊗[ℝ] V)) := Submodule.closed_of_finiteDimensional _
+private local instance sqNorm {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] :
+    NormedAddCommGroup (SymmetricSquare V) := Submodule.Quotient.normedAddCommGroup _
+private local instance oldNorm (x : M) : NormedAddCommGroup (Old x) := inferInstanceAs (NormedAddCommGroup (SymmetricSquare Model))
+private local instance oldSpace (x : M) : NormedSpace ℝ (Old x) := inferInstanceAs (NormedSpace ℝ (SymmetricSquare Model))
+private local instance oldFinite (x : M) : FiniteDimensional ℝ (Old x) := inferInstanceAs (FiniteDimensional ℝ (SymmetricSquare Model))
+private local instance stressFiberNorm (k : ℕ) :
+    NormedAddCommGroup (SymmetricSquare (CriticalEmbedding.E k)) := inferInstance
+private local instance stressFiberSpace (k : ℕ) :
+    NormedSpace ℝ (SymmetricSquare (CriticalEmbedding.E k)) := inferInstance
+private local instance stressFiberFinite (k : ℕ) :
+    FiniteDimensional ℝ (SymmetricSquare (CriticalEmbedding.E k)) := inferInstance
+end
+attribute [local instance] oldNorm oldSpace oldFinite stressFiberNorm stressFiberSpace stressFiberFinite
+
+set_option quotPrecheck false
+attribute [local instance] CriticalEmbedding.Coefficients.FlagStarRows.rewrittenPlaneFintype
+  CriticalEmbedding.Coefficients.FlagStarRows.rewrittenFlagFintype
+
+variable (b : Module.Basis (Fin n) ℝ (CriticalEmbedding.E n)) («D» : NativeInventory 𝓘(ℝ,CriticalEmbedding.E n) M n pos)
+  {Nmin : Fin 2 → ℕ} (raw : «D».Inputs → M → ℝ) (z : NativeInteger n pos Nmin)
+  (m : MasterChoices n) (ρ sf : OldLine n → M → ℝ) (θ : Fin 2 → M → ℝ)
+  (d ds : RetainedSite n («D».beforePulse+1) → M → ℝ) (ε δ : ℝ)
+  (C : Matrix (Fin (count n)) (Fin (colors n)) ℝ) (code : Fin ((«D».beforePulse+1)*colors n) → ℝ)
+  {lo hi : ℝ} {f : M → (ReferenceAmbient n)} (seed : UnitReferenceSeed (E := (CriticalEmbedding.E n)) f)
+  (g : ContMDiffRiemannianMetric 𝓘(ℝ,CriticalEmbedding.E n) ∞ (CriticalEmbedding.E n) (TangentSpace 𝓘(ℝ,CriticalEmbedding.E n) : M → Type _))
+
+open CategoryTheory
+open scoped Manifold
+
+local notation "Label" => Fin (4*n)
+attribute [local instance] NewBatch05.realAngleChartedSpace
+private local instance sprayTorusChart (p : ℕ) : ChartedSpace (Fin p → EuclideanSpace ℝ (Fin 1)) (Torus p) :=
+  freeFiniteProductChartedSpace (fun _ : Fin p => EuclideanSpace ℝ (Fin 1)) (fun _ : Fin p => Real.Angle)
+
+local notation "Raw" => (Label → FourEnergy →L[ℝ] Amb)
+local notation "ChartSpace" => (Model × (ℝ × (Fin (n/20) → EuclideanSpace ℝ (Fin 1))))
+local notation "Primitives" => (Fin ((n+1).choose 2) → ℝ)
+local notation "Cov" => (Model →L[ℝ] ℝ)
+open CriticalEmbedding.SignedPencils
+open CriticalEmbedding.SignedPencils.P03
+open SignedPencilScratch MeasureTheory
+open scoped MeasureTheory
+local notation "Parameter" => (Fin (Module.finrank ℝ Raw) → ℝ)
+local notation "NormalCoordinates" => (Fin (n-1) → ℝ)
+
+section MaterialPatchProofs
+set_option linter.unusedSectionVars false
+set_option backward.isDefEq.respectTransparency true
+attribute [local irreducible] MaterialKernelPatch.markTensorEquiv
+  MaterialKernelPatch.movingStressMarkMap MaterialKernelPatch.originalStressMarkMap
+  MaterialKernelPatch.cubicCompression MaterialKernelPatch.cubicOperator
+  MaterialKernelPatch.varyingStressEquiv MaterialKernelPatch.cotangentReindex
+  materialPencilRead intrinsicTerminalSchur SignedPencilScratch.pencilAt
+  coefficientPair
+attribute [local instance 2100] ContinuousLinearMap.toNormedAddCommGroup
+variable {«D» raw z m ρ sf θ d ds ε δ C code}
+variable {ord : lo≤hi} {radius : OldLine n → M×ℝ → ℝ} {B : M×ℝ → FourColumnFamily n (ReferenceAmbient n)} {μ : (CriticalEmbedding.E n × (ℝ × (Fin (n/20) → EuclideanSpace ℝ (Fin 1)))) → ((M × Icc (0:ℝ) 1) × Torus (n/20))}
+variable (P : MaterialKernelPatch «D» raw z m ρ sf θ d ds ε δ C code (f := f) ord radius B μ)
+local notation:max "Forms" basisArg:arg patchData:arg s:arg =>
+  materialCubicHeld (MaterialKernelPatch.cubicOperator (b := basisArg) (P := patchData) s)
+
+private local instance atlasTableFormGroup {X : Type*} [AddCommGroup X] [Module ℝ X]
+    (W : Submodule ℝ (LinearMap.BilinForm ℝ X)) : AddCommGroup W := Module.addCommMonoidToAddCommGroup ℝ
+
+local notation:max "Reg" s:arg => Submodule.span ℝ (Set.range (P.cubicBeta s))
+local notation "Dim" => (n-(pencilTestDim 96 n+1))
+
+local notation:max "MarkAt" q:arg x:arg => (x,Prod.snd (P.rawRead (q,x)))
+local notation:max "AtCompression" q:arg x:arg hx:arg imm:arg =>
+  P.cubicCompression b q (MarkAt q x) (P.within_support (materialRawDecode (n := n) q,x) hx) imm
+local notation "G" => Fin (n/(17*96))
+
+private local instance windowSubspaceFree {X : Type*} [AddCommGroup X] [Module ℝ X]
+    (U : Submodule ℝ X) : Module.Free ℝ U :=
+  Module.Free.of_divisionRing ℝ U
+
+private local instance windowLinearSpace {X Y : Type*}
+    [NormedAddCommGroup X] [NormedSpace ℝ X] [NormedAddCommGroup Y] [NormedSpace ℝ Y] :
+    NormedSpace ℝ (X →L[ℝ] Y) :=
+  ContinuousLinearMap.toNormedSpace (𝕜' := ℝ) (σ₁₂ := RingHom.id ℝ) (E := X) (F := Y)
+
+private theorem regularSchurAtSameMark
+    {X E₀ J : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] [FiniteDimensional ℝ X]
+    [AddCommGroup E₀] [Module ℝ E₀] [FiniteDimensional ℝ E₀] [Fintype J]
+    (W : Submodule ℝ (LinearMap.BilinForm ℝ X)) (A : W →ₗ[ℝ] E₀)
+    {onto₀ : Surjective A} {k : A.ker} {sg : ℝ} {s t : Submodule ℝ X}
+    {v : CubicWitnessPivot X ℝ} {beta : J → X} {mask : J → ℝ} {m₀ : ℕ}
+    (family : RegularSignedGroupFamily W A onto₀ k sg s t v beta mask m₀)
+    (j : Fin (m₀/(17*96))) {u : X} (initial : u = (family.mark j).u) :
+    Surjective (intrinsicTerminalSchur W (s ⊓ v.read.ker) A u) ∧
+    Surjective (intrinsicTerminalSchur W t A u) := by
+  rw [initial]
+  exact (RegularSignedGroupFamily.at_mark (W := W) (C := A) family j).2
+
+section Programs
+
+variable {q : (Fin (Module.finrank ℝ (Fin (4*n) → FourEnergy →L[ℝ] ReferenceAmbient n)) → ℝ)} {a : (CriticalEmbedding.E n × (ℝ × (Fin (n/20) → EuclideanSpace ℝ (Fin 1))))} {ha : (q,a)∈P.rawSource}
+  {imm : ∀ t,Injective (mfderiv 𝓘(ℝ,CriticalEmbedding.E n) 𝓘(ℝ,(ReferenceAmbient n)) f t)}
+  {onto : Surjective (P.cubicCompression b q (a,(P.rawRead (q,a)).2) (P.within_support (materialRawDecode (n := n) q,a) ha) imm)} {τ : (P.cubicCompression b q (a,(P.rawRead (q,a)).2) (P.within_support (materialRawDecode (n := n) q,a) ha) imm).ker}
+  {sign : ℝ} {plane : Submodule ℝ (CriticalEmbedding.E n →L[ℝ] ℝ)} {pivot : CubicWitnessPivot (CriticalEmbedding.E n →L[ℝ] ℝ) ℝ}
+  {F : RegularSignedGroupFamily (X:=CriticalEmbedding.E n →L[ℝ] ℝ) (E:=Fin (n-1) → ℝ) (J:=Fin (4*n))
+      (materialCubicHeld (P.cubicOperator b (a,(P.rawRead (q,a)).2))) (P.cubicCompression b q (a,(P.rawRead (q,a)).2) (P.within_support (materialRawDecode (n := n) q,a) ha) imm) onto τ sign plane
+    (Submodule.span ℝ (Set.range (P.cubicBeta (a,(P.rawRead (q,a)).2)))) pivot (P.cubicBeta (a,(P.rawRead (q,a)).2)) (P.cubicMask (a,(P.rawRead (q,a)).2)) n}
+
+local notation "C₀" => AtCompression q a ha imm
+local notation "Z" => ((Parameter×ChartSpace)×CubicKernelCoordinates (AtCompression q a ha imm).ker)
+local notation "center₀" => ((q,a),cubicKernelCoordinatesEquiv (C₀).ker τ)
+local notation:max "mark₀" w:arg => MarkAt (w).1.1 (w).1.2
+local notation:max "W_at" w:arg => Forms b P (MarkAt (w).1.1 (w).1.2)
+local notation:max "C_at" w:arg h:arg => AtCompression (w).1.1 (w).1.2 h imm
+variable {b P}
+
+set_option maxHeartbeats 4200000 in
+set_option synthInstance.maxSize 4096 in
+set_option synthInstance.maxHeartbeats 320000 in
+/-- On one open set about the original tested stress the complete
+projective and registered Schur differentials at every previously
+chosen direction are onto for the actual varying compression. -/
+theorem MaterialKernelPatch.RawSignedProgram.regular_schur_window
+    (L : P.RawSignedProgram b q a ha imm (onto := onto) (τ := τ) (sign := sign) (plane := plane) (pivot := pivot) F)
+    (width : lo<hi) (spray : NativePhysicalSprayAt «D» raw z m ρ sf θ d ds ε δ C code (f := f) ord radius B)
+    (hf : ∀ i,ContMDiff IM 𝓘(ℝ,ℝ) ∞ (raw i)) (hflag : ∀ i,ContMDiff IM 𝓘(ℝ,ℝ) ∞ (sf i))
+    (hsite : ∀ i,ContMDiff IM 𝓘(ℝ,ℝ) ∞ (ds i)) :
+    ∃ O : Set Z,IsOpen O ∧ center₀∈O ∧ O⊆L.region ∧ ∀ w∈O,∃ hx : w.1∈P.rawSource,∀ j,
+      Surjective (intrinsicTerminalSchur (W_at w) (plane⊓pivot.read.ker) (C_at w hx) (L.u j w)) ∧
+      Surjective (intrinsicTerminalSchur (W_at w) (Reg (mark₀ w)) (C_at w hx) (L.u j w)) := by
+  classical
+  let c : Z := center₀
+  let H : Submodule ℝ Cov := plane⊓pivot.read.ker
+  let S (w : Z) := mark₀ w
+  let R (w : Z) := Reg (S w)
+  let reg := materialSchurAxes P.cubicBeta (S c)
+  have axes := P.registered_schur_axes b (S c) hf hflag hsite
+  have atC := axes.1
+  have mem := axes.2.1
+  have sm := axes.2.2
+  have admitted (w : Z) (hw : w∈L.region) := (L.physical w hw).choose
+  have rs : ContDiffOn ℝ ∞ (fun w : Z => P.rawRead w.1) L.region := P.raw_submersion.2.1.comp (contDiffOn_fst : ContDiffOn ℝ ∞ Prod.fst L.region) admitted
+  have ss : ContDiffOn ℝ ∞ S L.region := contDiff_fst.snd.contDiffOn.prodMk rs.snd
+  have inChart := (P.cubic_inputs b hf hflag hsite).2.2.2.2
+  let haAxis (_ : Z) (i : Fin (finrank ℝ H)) := (finBasis ℝ H i : Cov)
+  let regAxis (w : Z) := reg (S w)
+  have hMem (w : Z) (i) : haAxis w i∈H := (finBasis ℝ H i).property
+  have rMem (w : Z) (i) : regAxis w i∈R w := mem (S w) i
+  have hSpan : Submodule.span ℝ (range (fun i => (⟨haAxis c i,hMem c i⟩ : H)))=⊤ :=
+    (finBasis ℝ H).span_eq
+  have rSpan : Submodule.span ℝ (range (fun i => (⟨regAxis c i,rMem c i⟩ : R c)))=⊤ := by
+    have equal : (fun i => (⟨regAxis c i,rMem c i⟩ : R c))=finBasis ℝ (R c) :=
+      funext fun i => Subtype.ext (atC i)
+    rw [equal]
+    exact (finBasis ℝ (R c)).span_eq
+  have rsmooth (i) : ContDiffOn ℝ ∞ (fun w => regAxis w i) L.region :=
+    (sm i).comp ss (fun w hw => inChart w.1 (admitted w hw))
+  have centerNormal (j : G) := regularSchurAtSameMark
+    (materialCubicHeld (P.cubicOperator b (a,(P.rawRead (q,a)).2)))
+    (P.cubicCompression b q (a,(P.rawRead (q,a)).2) (P.within_support (materialRawDecode (n := n) q,a) ha) imm)
+    F j (u := L.u j c) (L.initial j).1
+  have hProgram (j : G) := one_group_schur_window L j width spray hf hflag hsite
+    (fun _ => H) haAxis hMem (fun _ => contDiffOn_const) hSpan (centerNormal j).1
+  have rProgram (j : G) := one_group_schur_window L j width spray hf hflag hsite
+    R regAxis rMem rsmooth rSpan (centerNormal j).2
+  exact simultaneous_schur_windows (J := G) L.region L.opened c L.center
+    (fun w => w.1 ∈ P.rawSource) admitted
+    (fun w hx j => Surjective (intrinsicTerminalSchur (W_at w) H (C_at w hx) (L.u j w)))
+    (fun w hx j => Surjective (intrinsicTerminalSchur (W_at w) (R w) (C_at w hx) (L.u j w)))
+    hProgram rProgram
+
+end Programs
+end MaterialPatchProofs
+
+end CriticalEmbedding.Coefficients.FlagStarRows.SmallPaths
