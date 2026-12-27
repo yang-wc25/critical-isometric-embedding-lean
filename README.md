@@ -1,7 +1,7 @@
 # Isometric embeddings in the critical dimension
 
 **[MainTheorem.lean](MainTheorem.lean) states the theorem in full and gives its Lean proof.**
-[Proof guide](docs/PROOF_GUIDE.md) · [Verification](docs/VERIFICATION.md)
+[Proof guide](docs/PROOF_GUIDE.md) · [Verification](docs/VERIFICATION.md) · [Passing build](https://github.com/yang-wc25/critical-isometric-embedding-lean/actions/runs/52097394163/job/161090892101)
 
 There exists a dimension threshold $n_0$ such that for every $n \ge n_0$,
 every closed smooth Riemannian $n$-manifold $(M,g)$ admits a smooth isometric embedding
@@ -38,7 +38,8 @@ lake env lean MainTheorem.lean
 ```
 
 The last command prints the axiom dependencies of the public theorem.
-The expected list is `propext`, `Classical.choice`, and `Quot.sound`.
+The [recorded check](docs/VERIFICATION.md#recorded-verification) found
+exactly `propext`, `Classical.choice`, and `Quot.sound`.
 A first build compiles a large library. The [verification guide](docs/VERIFICATION.md)
 explains how to resume it or run the check on GitHub.
 

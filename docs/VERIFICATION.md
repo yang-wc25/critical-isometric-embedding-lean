@@ -2,6 +2,27 @@
 
 [Main statement](../MainTheorem.lean) · [Proof guide](PROOF_GUIDE.md) · [GitHub Actions](https://github.com/yang-wc25/critical-isometric-embedding-lean/actions/workflows/lean-check.yml)
 
+## Recorded verification
+
+The [GitHub Actions build](https://github.com/yang-wc25/critical-isometric-embedding-lean/actions/runs/52097394163/job/161090892101)
+of [commit `0d8cd5c`](https://github.com/yang-wc25/critical-isometric-embedding-lean/tree/0d8cd5cd0b0f97eb4a7ef9d9d269f677d47123f9)
+passed on 27 December 2026 with Lean 4.35.0 on Linux. The job restored
+2,497 local modules from a matching checkpoint and added 77 completed
+modules from parallel builds. Lake compiled the remaining local module,
+`CriticalEmbedding.Feedback.Neon2UnconditionalMain`, and the public
+`MainTheorem` entry point. The complete build finished successfully.
+
+The job then checked `MainTheorem.lean` separately and imported it from
+a second Lean file. The public theorem supplied a proof of
+`CriticalEmbedding.PrescribedMetricTarget.{u}` directly, with no extra
+hypotheses. Both declarations reported exactly the following axioms.
+
+```text
+propext
+Classical.choice
+Quot.sound
+```
+
 ## Build from a fresh checkout
 
 Install [Elan](https://github.com/leanprover/elan) and Git, then run
