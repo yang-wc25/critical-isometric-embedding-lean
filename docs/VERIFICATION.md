@@ -82,6 +82,24 @@ A successful check requires a complete build, a separate elaboration of
 `MainTheorem.lean`, an import test and both axiom reports. The last runner
 fails if the build is still incomplete.
 
+## Continue a large build in parallel
+
+The optional [parallel workflow](../.github/workflows/lean-parallel.yml)
+reads checkpoints from a specified verification run. It leaves that run
+and its cache intact. Give each parallel run a label. One possible grouping is
+`bounds: Neon2MainCbkSlotBounds Neon2MainCbkTransportBounds; links: NativeLinkedSmallTotal`.
+The planner skips complete targets and rejects groups with shared missing
+imports. Compile these shared imports first.
+
+Each runner publishes newly completed modules and a manifest every 30
+minutes while Lake continues. To combine results, supply the parallel run
+IDs in the previous runs field, separated by spaces, within three days.
+Only builds of the same sources and toolchain on the main branch qualify.
+Leave the groups field empty for the **full verification**. It restores
+the latest matching main checkpoint, adds missing modules and runs the
+default Lake target, import test and both axiom checks. An individual
+group finishing is evidence only for its requested targets.
+
 ## Provenance
 
 This edition follows all project imports of

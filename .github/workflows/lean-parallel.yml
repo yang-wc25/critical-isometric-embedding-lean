@@ -1,0 +1,239 @@
+name: Parallel Lean build
+run-name: ${{ inputs.groups == '' && 'Verify merged proof' || 'Compile independent imports' }} · ${{ inputs.label }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint:
+        description: Main verification run with a matching Lake checkpoint
+        required: true
+        type: string
+      previous:
+        description: Space-separated parallel run IDs to merge
+        type: string
+        default: ""
+      label:
+        description: Name of this set of jobs
+        type: string
+        required: true
+      groups:
+        description: Semicolon-separated named groups of targets. Leave empty for the complete theorem.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: parallel-lean-${{ github.ref }}-${{ inputs.label }}
+  cancel-in-progress: false
+
+env:
+  BASE_RUN: ${{ inputs.checkpoint }}
+  DELTA_RUNS: ${{ inputs.previous }}
+  LEAN_NUM_THREADS: "1"
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Identify the main checkpoint
+        id: source
+        shell: bash
+        run: |
+          [[ "$BASE_RUN" =~ ^[0-9]+$ ]]
+          digest=$(git ls-tree HEAD -- src MainTheorem.lean lean-toolchain lakefile.lean lake-manifest.json | sha256sum | cut -d' ' -f1)
+          echo "prefix=lean-linux-x64-v1-$digest-$BASE_RUN-" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore the latest matching main checkpoint
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/packages/globalEmbedding/.lake/build
+            .lake/build
+          key: ${{ steps.source.outputs.prefix }}read-${{ github.run_id }}
+          restore-keys: ${{ steps.source.outputs.prefix }}
+          fail-on-cache-miss: true
+
+      - name: Count missing imports and skip complete targets
+        id: plan
+        env:
+          GROUPS_TEXT: ${{ inputs.groups }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/parallel.py plan
+      - name: Publish the exact inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-${{ steps.source.outputs.digest }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/inventory.json
+          retention-days: 3
+          if-no-files-found: error
+
+  compile:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.lane }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      LANE: ${{ matrix.lane }}
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Identify the main checkpoint
+        id: source
+        shell: bash
+        run: |
+          [[ "$BASE_RUN" =~ ^[0-9]+$ ]]
+          digest=$(git ls-tree HEAD -- src MainTheorem.lean lean-toolchain lakefile.lean lake-manifest.json | sha256sum | cut -d' ' -f1)
+          echo "prefix=lean-linux-x64-v1-$digest-$BASE_RUN-" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Make space for Lean on the hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          if (( $(df -BG --output=avail . | tail -1 | tr -dc '0-9') < 45 )); then
+            sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          fi
+          df -h .
+
+      - name: Reserve memory for large proofs on the hosted runner
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          free -h
+          if (( $(df -BG --output=avail . | tail -1 | tr -dc '0-9') >= 48 )); then
+            swap="$RUNNER_TEMP/lean.swap"
+            sudo install -m 600 /dev/null "$swap"
+            if sudo fallocate -l 16G "$swap" && sudo mkswap "$swap" && sudo swapon "$swap"; then
+              free -h
+            else
+              echo "::warning::Extra swap unavailable. Continuing with one Lean thread."
+            fi
+          fi
+
+      - name: Install Lean and fetch the pinned Mathlib cache
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-github-cache: false
+          use-mathlib-cache: true
+
+      - name: Restore the latest matching main checkpoint
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/packages/globalEmbedding/.lake/build
+            .lake/build
+          key: ${{ steps.source.outputs.prefix }}read-${{ github.run_id }}
+          restore-keys: ${{ steps.source.outputs.prefix }}
+          fail-on-cache-miss: true
+
+      - name: Merge verified deltas and start Lake
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/parallel.py start
+      - name: Checkpoint 1
+        id: s1
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "1"
+      - name: Checkpoint 2
+        id: s2
+        if: steps.s1.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "2"
+      - name: Checkpoint 3
+        id: s3
+        if: steps.s2.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "3"
+      - name: Checkpoint 4
+        id: s4
+        if: steps.s3.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "4"
+      - name: Checkpoint 5
+        id: s5
+        if: steps.s4.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "5"
+      - name: Checkpoint 6
+        id: s6
+        if: steps.s5.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "6"
+      - name: Checkpoint 7
+        id: s7
+        if: steps.s6.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "7"
+      - name: Checkpoint 8
+        id: s8
+        if: steps.s7.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "8"
+      - name: Checkpoint 9
+        id: s9
+        if: steps.s8.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "9"
+      - name: Checkpoint 10
+        id: s10
+        if: steps.s9.outputs.finished == 'false'
+        uses: ./.github/actions/lean-checkpoint
+        with:
+          slice: "10"
+      - name: Require all requested targets to complete
+        run: python3 .github/scripts/parallel.py finish
+
+      - name: Check the public statement and exact axiom dependencies
+        if: matrix.lane == 'theorem'
+        shell: bash
+        run: |
+          set -eo pipefail
+          lake env lean MainTheorem.lean | tee "$RUNNER_TEMP/axioms.log"
+          cat > "$RUNNER_TEMP/ImportTest.lean" <<'LEAN'
+          import MainTheorem
+          universe u
+          example : CriticalEmbedding.PrescribedMetricTarget.{u} :=
+            CriticalEmbedding.critical_dimension_isometric_embedding.{u}
+          #print axioms CriticalEmbedding.Feedback.Neon2UnconditionalMain.prescribedMetricTarget_unconditional
+          LEAN
+          lake env lean "$RUNNER_TEMP/ImportTest.lean" | tee -a "$RUNNER_TEMP/axioms.log"
+          python3 - "$RUNNER_TEMP/axioms.log" <<'PY'
+          import pathlib, re, sys
+          output = pathlib.Path(sys.argv[1]).read_text()
+          expected = {"propext", "Classical.choice", "Quot.sound"}
+          for name in ("CriticalEmbedding.critical_dimension_isometric_embedding",
+                       "CriticalEmbedding.Feedback.Neon2UnconditionalMain.prescribedMetricTarget_unconditional"):
+              hits = re.findall(r"'" + re.escape(name) + r"'\s+depends on axioms:\s*\[([^\]]*)\]", output)
+              if len(hits) != 1 or {x.strip() for x in hits[0].split(",")} != expected:
+                  sys.exit(f"Unexpected or missing axiom report for {name}")
+          PY
+          echo 'The public theorem and its underlying proof both passed the axiom check.' >> "$GITHUB_STEP_SUMMARY"
